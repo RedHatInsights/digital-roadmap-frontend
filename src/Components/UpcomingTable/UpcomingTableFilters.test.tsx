@@ -16,6 +16,7 @@ const mockResetTypeFilter = jest.fn();
 const mockSetFiltersForURL = jest.fn();
 const mockHandleViewFilterChange = jest.fn();
 const mockOnExport = jest.fn();
+const originalWindowInnerWidth = window.innerWidth;
 
 const defaultProps = {
   itemCount: 50,
@@ -52,6 +53,10 @@ describe('UpcomingTableFilters', () => {
     jest.clearAllMocks();
   });
 
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWindowInnerWidth });
+  });
+
   describe('Basic Rendering', () => {
     test('renders all filter components', () => {
       render(<UpcomingTableFilters {...defaultProps} />);
@@ -77,6 +82,47 @@ describe('UpcomingTableFilters', () => {
       // Use test ID or class selector since PatternFly button may not have accessible name
       const buttons = screen.getAllByRole('button');
       expect(buttons.length).toBeGreaterThan(0);
+    });
+
+    test('disables export while the active dataset is loading', () => {
+      render(
+        <UpcomingTableFilters {...defaultProps} isExportDisabled exportDisabledTooltipContent="Still loading" />
+      );
+
+      expect(screen.getByRole('button', { name: 'Export host list' })).toBeDisabled();
+    });
+
+    test('keeps responsive filters and view switching available during Relevant loading', () => {
+      render(<UpcomingTableFilters {...defaultProps} isRelevantFiltersDisabled isExportDisabled />);
+
+      expect(screen.getByRole('button', { name: 'Show Filters' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Name' })).toBeDisabled();
+      expect(screen.getByPlaceholderText('Filter by name')).toBeDisabled();
+      const allButton = screen.getByRole('button', { name: 'All' });
+      const toggleGroup = allButton.closest('.pf-m-toggle-group');
+      expect(toggleGroup).not.toBeNull();
+      expect(toggleGroup).not.toHaveClass('pf-m-show');
+      expect(allButton).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Relevant only' })).toBeEnabled();
+
+      fireEvent.click(allButton);
+      expect(mockHandleViewFilterChange).toHaveBeenCalledWith('all');
+    });
+
+    test('tracks viewport breakpoints when the page context has no measured width', () => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+
+      render(<UpcomingTableFilters {...defaultProps} />);
+
+      const allButton = screen.getByRole('button', { name: 'All' });
+      const toggleGroup = allButton.closest('.pf-m-toggle-group');
+      expect(toggleGroup).toHaveClass('pf-m-show');
+
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+      fireEvent(window, new Event('resize'));
+
+      expect(toggleGroup).not.toHaveClass('pf-m-show');
+      expect(screen.getByRole('button', { name: 'Show Filters' })).toBeInTheDocument();
     });
   });
 
@@ -136,6 +182,34 @@ describe('UpcomingTableFilters', () => {
 
       const relevantButton = screen.getByRole('button', { name: 'Relevant only' });
       expect(relevantButton).toHaveAttribute('disabled');
+    });
+
+    test('keeps "Relevant only" enabled while relevant data is loading', () => {
+      render(<UpcomingTableFilters {...defaultProps} isRelevantFiltersDisabled />);
+
+      const relevantButton = screen.getByRole('button', { name: 'Relevant only' });
+      expect(relevantButton).toBeEnabled();
+
+      fireEvent.click(relevantButton);
+      expect(mockHandleViewFilterChange).toHaveBeenCalledWith('relevant');
+    });
+
+    test('disables the name selector and search input while Relevant is loading', () => {
+      render(<UpcomingTableFilters {...defaultProps} isRelevantFiltersDisabled />);
+
+      expect(screen.getByRole('button', { name: 'Name' })).toBeDisabled();
+      expect(screen.getByPlaceholderText('Filter by name')).toBeDisabled();
+    });
+
+    test('disables the type selector and type filter while Relevant is loading', () => {
+      const { rerender } = render(<UpcomingTableFilters {...defaultProps} />);
+      fireEvent.click(screen.getByRole('button', { name: /Name/i }));
+      fireEvent.click(screen.getByText('Type'));
+
+      rerender(<UpcomingTableFilters {...defaultProps} isRelevantFiltersDisabled />);
+
+      expect(screen.getByRole('button', { name: 'Type' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Filter by type' })).toBeDisabled();
     });
 
     test('wraps "Relevant only" in tooltip only when disabled (noDataAvailable)', () => {

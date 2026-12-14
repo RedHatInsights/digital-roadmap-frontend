@@ -198,6 +198,21 @@ describe('UpcomingTable', () => {
       expect(screen.getByText('Clear all filters')).toBeInTheDocument();
     });
 
+    test('offers a retry when the loaded catalog is empty', () => {
+      const retryCatalog = jest.fn();
+      render(<UpcomingTable {...defaultProps} data={[]} isCatalogEmpty onRetryEmptyCatalog={retryCatalog} />);
+
+      expect(screen.getByText('No roadmap data available')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'We could not find any Roadmap data. Please add systems to inventory to view Roadmap information.'
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Clear all filters')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(retryCatalog).toHaveBeenCalledTimes(1);
+    });
+
     test('initializes with provided filters', () => {
       const props = {
         ...defaultProps,
@@ -292,8 +307,16 @@ describe('UpcomingTable', () => {
 
       await waitFor(() => {
         expect(defaultProps.resetInitialFilters).toHaveBeenCalled();
-        expect(defaultProps.setFiltersForURL).toHaveBeenCalledWith(DEFAULT_FILTERS);
+        expect(defaultProps.setFiltersForURL).toHaveBeenCalledWith({ ...DEFAULT_FILTERS, viewFilter: 'relevant' });
       });
+    });
+
+    test('preserves the All view in the URL when resetting filters', () => {
+      render(<UpcomingTable {...defaultProps} selectedViewFilter="all" />);
+
+      fireEvent.click(screen.getByTestId('reset-filters'));
+
+      expect(defaultProps.setFiltersForURL).toHaveBeenCalledWith({ ...DEFAULT_FILTERS, viewFilter: 'all' });
     });
   });
 
@@ -360,6 +383,31 @@ describe('UpcomingTable', () => {
       expect(screen.getByTestId('table-row-Item 1')).toBeInTheDocument();
       expect(screen.queryByTestId('table-row-Item 15')).not.toBeInTheDocument();
     });
+
+    test('keeps the current page when refreshed data still contains it', async () => {
+      const largeDataSet: UpcomingChanges[] = Array.from({ length: 25 }, (_, i) => ({
+        name: `Item ${i + 1}`,
+        type: 'Addition',
+        release: `${9 + (i % 3)}.${i % 5}`,
+        date: '2024-12-01',
+        package: 'test',
+      }));
+      const { rerender } = render(<UpcomingTable {...defaultProps} data={largeDataSet} />);
+
+      const nextPageButton = screen.getByRole('button', { name: /Go to next page/i });
+      fireEvent.click(nextPageButton);
+      fireEvent.click(nextPageButton);
+      await waitFor(() => expect(screen.getByTestId('table-row-Item 21')).toBeInTheDocument());
+
+      rerender(<UpcomingTable {...defaultProps} data={largeDataSet.map((repo) => ({ ...repo }))} />);
+      await waitFor(() => {
+        expect(screen.getByTestId('table-row-Item 21')).toBeInTheDocument();
+        expect(screen.queryByTestId('table-row-Item 1')).not.toBeInTheDocument();
+      });
+
+      rerender(<UpcomingTable {...defaultProps} data={largeDataSet.slice(0, 5)} />);
+      await waitFor(() => expect(screen.getByTestId('table-row-Item 1')).toBeInTheDocument());
+    });
   });
 
   describe('Row Expansion', () => {
@@ -422,6 +470,35 @@ describe('UpcomingTable', () => {
         expect(screen.queryByTestId('expanded-row-PostgreSQL 15 Feature')).not.toBeInTheDocument();
       });
     });
+
+    test('keeps a row expanded when refreshed data replaces its object', async () => {
+      const dataWithDetails: UpcomingChanges[] = mockData.map((repo) => ({
+        ...repo,
+        details: {
+          summary: 'Summary',
+          architecture: 'x86_64',
+          potentiallyAffectedSystemsCount: 0,
+          potentiallyAffectedSystemsDetail: [],
+          trainingTicket: 'TEST-1',
+          deployedDate: '2024-01-01',
+          lastModified: '2024-01-01',
+          detailFormat: 0,
+        },
+      }));
+      const { rerender } = render(<UpcomingTable {...defaultProps} data={dataWithDetails} />);
+
+      fireEvent.click(screen.getByTestId('expand-button-Ruby 2.7 EOL'));
+      await waitFor(() => expect(screen.getByTestId('expanded-row-Ruby 2.7 EOL')).toBeInTheDocument());
+
+      const refreshedData = dataWithDetails.map((repo) =>
+        repo.name === 'Ruby 2.7 EOL'
+          ? { ...repo, details: { ...repo.details!, potentiallyAffectedSystemsCount: 4 } }
+          : { ...repo }
+      );
+      rerender(<UpcomingTable {...defaultProps} data={refreshedData} />);
+
+      await waitFor(() => expect(screen.getByTestId('expanded-row-Ruby 2.7 EOL')).toBeInTheDocument());
+    });
   });
 
   describe('Props Integration', () => {
@@ -430,6 +507,99 @@ describe('UpcomingTable', () => {
 
       expect(screen.getByTestId('selected-view-filter')).toHaveTextContent('relevant');
       expect(screen.getByTestId('no-data-available')).toHaveTextContent('true');
+    });
+
+    test('renders content after filters and before the table loading state', () => {
+      render(
+        <UpcomingTable
+          {...defaultProps}
+          contentStatus="loading"
+          afterFiltersContent={<div data-testid="after-filters-content">Progress alert</div>}
+        />
+      );
+
+      const filters = screen.getByTestId('upcoming-table-filters');
+      const progressAlert = screen.getByTestId('after-filters-content');
+      const loadingState = screen.getByRole('status', { name: 'Loading roadmap data' });
+
+      expect(filters.compareDocumentPosition(progressAlert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(progressAlert.compareDocumentPosition(loadingState) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    test('shows a danger exclamation icon and friendly refresh action for Relevant network errors', () => {
+      const onRetryContent = jest.fn();
+      render(
+        <UpcomingTable
+          {...defaultProps}
+          contentStatus="error"
+          contentError="Network Error"
+          contentRetryLabel="Refresh"
+          onRetryContent={onRetryContent}
+        />
+      );
+
+      expect(screen.getByRole('heading', { name: 'Unable to load Roadmap data' })).toBeInTheDocument();
+      expect(screen.getByText('Refresh to try again')).toBeInTheDocument();
+      expect(screen.queryByText('Network Error')).not.toBeInTheDocument();
+      const errorState = document.querySelector('.pf-v6-c-empty-state.pf-m-danger');
+      const errorIcon = errorState?.querySelector('.pf-v6-c-empty-state__icon svg');
+      expect(errorIcon).toBeInTheDocument();
+      expect(errorState).toHaveClass('pf-m-danger');
+      expect(
+        errorIcon!.compareDocumentPosition(screen.getByRole('heading', { name: 'Unable to load Roadmap data' })) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      const refreshButton = screen.getByRole('button', { name: 'Refresh' });
+      expect(refreshButton).toHaveClass('pf-m-primary');
+
+      fireEvent.click(refreshButton);
+      expect(onRetryContent).toHaveBeenCalledTimes(1);
+    });
+
+    test('uses the shared Roadmap error presentation for All catalog failures', () => {
+      render(
+        <UpcomingTable
+          {...defaultProps}
+          selectedViewFilter="all"
+          contentStatus="error"
+          contentError="Network Error"
+          contentRetryLabel="Refresh"
+          onRetryContent={jest.fn()}
+        />
+      );
+
+      expect(screen.getByRole('heading', { name: 'Unable to load Roadmap data' })).toBeInTheDocument();
+      expect(screen.getByText('Refresh to try again')).toBeInTheDocument();
+      expect(screen.queryByText('Network Error')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Refresh' })).toHaveClass('pf-m-primary');
+      const errorState = document.querySelector('.pf-v6-c-empty-state.pf-m-danger');
+      const errorIcon = errorState?.querySelector('.pf-v6-c-empty-state__icon svg');
+      expect(errorIcon).toBeInTheDocument();
+      expect(
+        errorIcon!.compareDocumentPosition(screen.getByRole('heading', { name: 'Unable to load Roadmap data' })) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    test.each(['relevant', 'all'])('uses the same error layout for proxy failures in %s', (view) => {
+      const onRetryContent = jest.fn();
+      const proxyError = 'Error occurred while trying to proxy: roadmap API';
+      render(
+        <UpcomingTable
+          {...defaultProps}
+          selectedViewFilter={view}
+          contentStatus="error"
+          contentError={proxyError}
+          onRetryContent={onRetryContent}
+        />
+      );
+
+      expect(screen.getByRole('heading', { name: 'Unable to load Roadmap data' })).toBeInTheDocument();
+      expect(screen.getByText(proxyError)).toBeInTheDocument();
+      const refreshButton = screen.getByRole('button', { name: 'Refresh' });
+      expect(refreshButton).toHaveClass('pf-m-primary');
+      fireEvent.click(refreshButton);
+      expect(onRetryContent).toHaveBeenCalledTimes(1);
     });
 
     test('calls handleViewFilterChange when triggered', () => {
@@ -453,6 +623,35 @@ describe('UpcomingTable', () => {
 
       fireEvent.click(screen.getByTestId('export-csv'));
       expect(mockExportData).toHaveBeenCalledWith('csv', expect.any(Array));
+    });
+
+    test('exports All catalog rows with an unknown affected-system count as blank', () => {
+      const rowWithUnknownCount: UpcomingChanges = {
+        ...mockData[0],
+        details: {
+          summary: 'Roadmap summary',
+          architecture: null,
+          trainingTicket: '',
+          deployedDate: null,
+          lastModified: '',
+          detailFormat: 0,
+        },
+      };
+
+      render(<UpcomingTable {...defaultProps} data={[rowWithUnknownCount]} selectedViewFilter="all" />);
+      fireEvent.click(screen.getByTestId('export-csv'));
+
+      expect(mockExportData).toHaveBeenCalledWith('csv', [
+        {
+          Name: rowWithUnknownCount.name,
+          Type: rowWithUnknownCount.type,
+          Release: rowWithUnknownCount.release,
+          'Release date': rowWithUnknownCount.date,
+          Summary: 'Roadmap summary',
+          'Affected systems': '',
+          'Tracking ticket': '',
+        },
+      ]);
     });
 
     test('disables export when there are no rows to export', async () => {

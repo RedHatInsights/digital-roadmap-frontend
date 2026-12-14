@@ -7,6 +7,8 @@ export type BatchLoadAlertProps = {
   description: string;
   completed: number;
   total: number;
+  variant?: 'info' | 'success';
+  actionClose?: React.ReactNode;
   progressLabel?: string;
   progressAriaLabel?: string;
 };
@@ -18,6 +20,8 @@ const BatchLoadAlert = ({
   description,
   completed,
   total,
+  variant = 'info',
+  actionClose,
   progressLabel = 'systems',
   progressAriaLabel = 'Lifecycle data loading progress',
 }: BatchLoadAlertProps) => {
@@ -25,14 +29,26 @@ const BatchLoadAlert = ({
   const percent = showMeasure ? Math.min(100, Math.max(0, Math.round((completed / total) * 100))) : 0;
 
   return (
-    <Alert className="drf-batch-load-alert" variant="info" isInline title={title} component="h2">
+    <Alert
+      className="drf-batch-load-alert"
+      variant={variant}
+      isInline
+      title={title}
+      component="h2"
+      actionClose={actionClose}
+    >
       <p>{description}</p>
       {showMeasure && (
         <div className="drf-batch-load-alert__progress">
           <span className="drf-batch-load-alert__count">{`${formatCount(completed)} / ${formatCount(
             total
           )} ${progressLabel}`}</span>
-          <Progress value={percent} measureLocation="outside" aria-label={progressAriaLabel} />
+          <Progress
+            value={percent}
+            variant={variant === 'success' ? 'success' : undefined}
+            measureLocation="outside"
+            aria-label={progressAriaLabel}
+          />
         </div>
       )}
     </Alert>

@@ -44,6 +44,10 @@
   padding-right: 8px;
 }
 
+.drf-upcoming__table-skeleton {
+  margin-block-start: var(--pf-t--global--spacer--md);
+}
+
 .pf-v6-c-table thead .pf-v6-c-table__toggle {
   .pf-v6-c-button {
     margin-left: -4px;

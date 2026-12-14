@@ -55,4 +55,26 @@ describe('BatchLoadAlert', () => {
     expect(screen.getByText('2 / 10 records')).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Upcoming changes loading progress' })).toBeInTheDocument();
   });
+
+  test('renders a completed success state with a full green progress bar', () => {
+    render(
+      <BatchLoadAlert
+        title="Roadmap data loaded for 20 systems"
+        description="Relevant roadmap data is ready to view."
+        completed={20}
+        total={20}
+        variant="success"
+        progressAriaLabel="Roadmap data loading complete"
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: /Roadmap data loaded for 20 systems/ })).toBeInTheDocument();
+    expect(screen.getByText('20 / 20 systems')).toBeInTheDocument();
+    const alert = document.querySelector('.pf-v6-c-alert.pf-m-success');
+    expect(alert).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Roadmap data loading complete' })).toHaveAttribute(
+      'aria-valuenow',
+      '100'
+    );
+  });
 });

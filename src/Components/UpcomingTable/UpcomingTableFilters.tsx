@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import {
   Badge,
   Dropdown,
@@ -7,6 +7,8 @@ import {
   Form,
   FormGroup,
   MenuToggle,
+  PageContext,
+  PageContextProvider,
   Pagination,
   PaginationVariant,
   SearchInput,
@@ -24,6 +26,19 @@ import FilterIcon from '@patternfly/react-icons/dist/esm/icons/filter-icon';
 import './upcoming-table.scss';
 import { Filter } from '../../types/Filter';
 import ExportDataButton, { ExportFormat } from '../ExportDataButton/ExportDataButton';
+
+interface ResponsiveToolbarToggleGroupProps {
+  pageContext: React.ContextType<typeof PageContext>;
+  children: React.ReactNode;
+}
+
+const ResponsiveToolbarToggleGroup: React.FC<ResponsiveToolbarToggleGroupProps> = ({ pageContext, children }) => (
+  <PageContextProvider value={pageContext}>
+    <ToolbarToggleGroup toggleIcon={<FilterIcon />} breakpoint="xl">
+      {children}
+    </ToolbarToggleGroup>
+  </PageContextProvider>
+);
 
 interface UpcomingTableFiltersProps {
   resetFilters: () => void;
@@ -68,9 +83,12 @@ interface UpcomingTableFiltersProps {
   setFiltersForURL: (filters: Filter) => void;
   selectedViewFilter: string;
   handleViewFilterChange: (filter: string) => void;
+  isRelevantFiltersDisabled?: boolean;
   noDataAvailable?: boolean; // Add noDataAvailable prop with optional flag
   onExport: (format: ExportFormat) => void;
   canExport: boolean;
+  isExportDisabled?: boolean;
+  exportDisabledTooltipContent?: string;
 }
 
 export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersProps> = ({
@@ -98,9 +116,12 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
   setFiltersForURL,
   selectedViewFilter,
   handleViewFilterChange,
+  isRelevantFiltersDisabled = false,
   noDataAvailable = false, // Default to false if not provided
   onExport,
   canExport,
+  isExportDisabled = false,
+  exportDisabledTooltipContent = 'Still loading',
 }) => {
   const [isReleaseMenuOpen, setIsReleaseMenuOpen] = useState<boolean>(false);
   const [isDateMenuOpen, setIsDateMenuOpen] = useState<boolean>(false);
@@ -110,6 +131,26 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
     'Name' | 'Type' | 'Release' | 'Release date' | 'Added to roadmap'
   >('Name');
   const [isAttributeMenuOpen, setIsAttributeMenuOpen] = useState(false);
+  const pageContext = useContext(PageContext);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === 'undefined' ? 0 : window.innerWidth
+  );
+
+  useEffect(() => {
+    const updateViewportWidth = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', updateViewportWidth);
+    return () => window.removeEventListener('resize', updateViewportWidth);
+  }, []);
+
+  useEffect(() => {
+    if (isRelevantFiltersDisabled) {
+      setIsTypeMenuOpen(false);
+      setIsReleaseMenuOpen(false);
+      setIsDateMenuOpen(false);
+      setIsAddedToRoadmapMenuOpen(false);
+      setIsAttributeMenuOpen(false);
+    }
+  }, [isRelevantFiltersDisabled]);
 
   const buildPagination = (variant: 'bottom' | 'top' | PaginationVariant, isCompact: boolean) => (
     <Pagination
@@ -125,6 +166,11 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
       }}
     />
   );
+
+  const toolbarPageContext = {
+    ...pageContext,
+    width: pageContext.width ?? viewportWidth,
+  };
 
   const handleItemClick = (event: React.MouseEvent<any> | React.KeyboardEvent | MouseEvent) => {
     const id = event.currentTarget.id;
@@ -168,6 +214,7 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
           ref={toggleRef}
           onClick={onReleaseToggleClick}
           isExpanded={isReleaseMenuOpen}
+          isDisabled={isRelevantFiltersDisabled}
           {...(releaseSelections.length > 0 && {
             badge: <Badge isRead>{releaseSelections.length}</Badge>,
           })}
@@ -226,6 +273,7 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
           ref={toggleRef}
           onClick={onDateToggleClick}
           isExpanded={isDateMenuOpen}
+          isDisabled={isRelevantFiltersDisabled}
           style={
             {
               width: '200px',
@@ -289,6 +337,7 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
           ref={toggleRef}
           onClick={onAddedToRoadmapToggleClick}
           isExpanded={isAddedToRoadmapMenuOpen}
+          isDisabled={isRelevantFiltersDisabled}
           style={
             {
               width: '200px',
@@ -346,6 +395,7 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
           ref={toggleRef}
           onClick={onTypeMenuToggleClick}
           isExpanded={isTypeMenuOpen}
+          isDisabled={isRelevantFiltersDisabled}
           {...(typeSelections.size > 0 && {
             badge: <Badge isRead>{typeSelections.size}</Badge>,
           })}
@@ -395,6 +445,7 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
           ref={toggleRef}
           onClick={onAttributeToggleClick}
           isExpanded={isAttributeMenuOpen}
+          isDisabled={isRelevantFiltersDisabled}
           icon={<FilterIcon />}
         >
           {activeAttributeMenu}
@@ -456,6 +507,7 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
     <SearchInput
       placeholder="Filter by name"
       value={searchValue}
+      isDisabled={isRelevantFiltersDisabled}
       onChange={(_event, value) => {
         setSearchValue(value);
         const newFilters = { ...filtersForURL };
@@ -469,7 +521,7 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
   return (
     <Toolbar id="attribute-search-filter-toolbar" clearAllFilters={resetFilters}>
       <ToolbarContent>
-        <ToolbarToggleGroup toggleIcon={<FilterIcon />} breakpoint="xl">
+        <ResponsiveToolbarToggleGroup pageContext={toolbarPageContext}>
           <ToolbarGroup variant="filter-group">
             <ToolbarItem>{attributeDropdown}</ToolbarItem>
             <ToolbarFilter
@@ -558,12 +610,12 @@ export const UpcomingTableFilters: React.FunctionComponent<UpcomingTableFiltersP
               <ExportDataButton
                 className="drf-upcoming__filter-download"
                 onExport={onExport}
-                isDisabled={!canExport}
-                disabledTooltipContent="No data to export"
+                isDisabled={!canExport || isExportDisabled}
+                disabledTooltipContent={isExportDisabled ? exportDisabledTooltipContent : 'No data to export'}
               />
             </ToolbarItem>
           </ToolbarGroup>
-        </ToolbarToggleGroup>
+        </ResponsiveToolbarToggleGroup>
         <ToolbarItem variant="pagination">{buildPagination('top', true)}</ToolbarItem>
       </ToolbarContent>
     </Toolbar>
