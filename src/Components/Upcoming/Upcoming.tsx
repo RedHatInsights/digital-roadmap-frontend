@@ -453,8 +453,6 @@ const UpcomingTab: React.FC<React.PropsWithChildren> = () => {
 
   const loadCatalog = useCallback(
     async (signal: AbortSignal) => {
-      const fallbackDate = getLocalDateString();
-      catalogFallbackDateRef.current = fallbackDate;
       setCatalogStatus('loading');
       setCatalogError(undefined);
       try {
@@ -657,7 +655,13 @@ const UpcomingTab: React.FC<React.PropsWithChildren> = () => {
     setSearchParams(buildURL(filters));
   };
 
+  const isRelevantFiltersDisabled = selectedViewFilter === 'relevant' && correlation.status !== 'ready';
+
   const handleCardClick = (variant: 'additions' | 'changes' | 'deprecations') => {
+    if (isRelevantFiltersDisabled) {
+      return;
+    }
+
     switch (variant) {
       case 'additions':
         setCurrentTypeFilters(new Set(['Addition', 'Enhancement']));
@@ -692,6 +696,13 @@ const UpcomingTab: React.FC<React.PropsWithChildren> = () => {
           <EmptyStateActions>
             <Button variant="primary" onClick={redirectToDashboard}>
               Return to home page
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => handleViewFilterChange('all')}
+              data-testid="view-all-from-locked"
+            >
+              View all roadmap data
             </Button>
           </EmptyStateActions>
         </EmptyStateFooter>
@@ -788,7 +799,12 @@ const UpcomingTab: React.FC<React.PropsWithChildren> = () => {
       <StackItem>
         <Grid hasGutter span={12}>
           <GridItem span={4}>
-            <Card ouiaId="upcoming-deprecations" isClickable style={{ height: '110px' }}>
+            <Card
+              ouiaId="upcoming-deprecations"
+              isClickable
+              isDisabled={isRelevantFiltersDisabled}
+              style={{ height: '110px' }}
+            >
               <CardHeader
                 selectableActions={{
                   onClickAction: () => handleCardClick('deprecations'),
@@ -807,7 +823,12 @@ const UpcomingTab: React.FC<React.PropsWithChildren> = () => {
             </Card>
           </GridItem>
           <GridItem span={4}>
-            <Card ouiaId="upcoming-changes" isClickable style={{ height: '110px' }}>
+            <Card
+              ouiaId="upcoming-changes"
+              isClickable
+              isDisabled={isRelevantFiltersDisabled}
+              style={{ height: '110px' }}
+            >
               <CardHeader
                 selectableActions={{
                   onClickAction: () => handleCardClick('changes'),
@@ -825,7 +846,12 @@ const UpcomingTab: React.FC<React.PropsWithChildren> = () => {
             </Card>
           </GridItem>
           <GridItem span={4}>
-            <Card ouiaId="upcoming-additions" isClickable style={{ height: '110px' }}>
+            <Card
+              ouiaId="upcoming-additions"
+              isClickable
+              isDisabled={isRelevantFiltersDisabled}
+              style={{ height: '110px' }}
+            >
               <CardHeader
                 selectableActions={{
                   onClickAction: () => handleCardClick('additions'),
@@ -875,10 +901,7 @@ const UpcomingTab: React.FC<React.PropsWithChildren> = () => {
           setFiltersForURL={updateChildFilters}
           selectedViewFilter={selectedViewFilter}
           handleViewFilterChange={handleViewFilterChange}
-          isRelevantFiltersDisabled={
-            selectedViewFilter === 'relevant' &&
-            (correlation.status === 'idle' || correlation.status === 'loading')
-          }
+          isRelevantFiltersDisabled={isRelevantFiltersDisabled}
           noDataAvailable={noDataAvailable}
           afterFiltersContent={statusAlert}
           contentStatus={contentStatus}
@@ -887,6 +910,8 @@ const UpcomingTab: React.FC<React.PropsWithChildren> = () => {
           contentRetryLabel="Refresh"
           countsPending={activeViewIsAll && catalogStatus === 'ready' && correlation.status === 'loading'}
           countsFailed={activeViewIsAll && correlation.status === 'error'}
+          isCatalogEmpty={activeViewIsAll && catalogStatus === 'ready' && catalogRowsRef.current?.length === 0}
+          onRetryEmptyCatalog={retryCatalog}
           isExportDisabled={exportIsDisabled}
           exportDisabledTooltipContent={exportDisabledTooltipContent}
         />

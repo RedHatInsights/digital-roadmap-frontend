@@ -6,6 +6,8 @@ import '@testing-library/jest-dom';
 import UpcomingTab from './Upcoming';
 import { getAccessibleHostUuids, getAllUpcomingChanges, getUpcomingChanges } from '../../api';
 import { UpcomingChanges } from '../../types/UpcomingChanges';
+import type UpcomingTableComponent from '../UpcomingTable/UpcomingTable';
+import { itemKey } from '../../utils/relevantUpcomingLoader';
 
 const mockObserveUpcomingTableData = jest.fn();
 
@@ -24,43 +26,46 @@ jest.mock('../../api', () => ({
 
 // Mock the lazy-loaded UpcomingTable component
 jest.mock('../UpcomingTable/UpcomingTable', () => {
-  return function MockUpcomingTable({
-    data,
-    resetInitialFilters,
-    initialTypeFilters,
-    initialNameFilter,
-    initialDateFilter,
-    initialReleaseFilters,
-    initialAddedToRoadmapFilter,
-    filtersForURL,
-    selectedViewFilter,
-    handleViewFilterChange,
-    setFiltersForURL,
-    isRelevantFiltersDisabled,
-    afterFiltersContent,
-    noDataAvailable,
-    contentStatus,
-    contentError,
-    countsPending,
-    countsFailed,
-    isExportDisabled,
-    exportDisabledTooltipContent,
-    onRetryContent,
-    contentRetryLabel,
-  }: any) {
+  return function MockUpcomingTable(props: React.ComponentProps<typeof UpcomingTableComponent>) {
+    const {
+      data,
+      resetInitialFilters,
+      initialTypeFilters,
+      initialNameFilter,
+      initialDateFilter,
+      initialReleaseFilters,
+      initialAddedToRoadmapFilter,
+      filtersForURL,
+      selectedViewFilter,
+      handleViewFilterChange,
+      setFiltersForURL,
+      isRelevantFiltersDisabled = false,
+      afterFiltersContent,
+      noDataAvailable = false,
+      contentStatus = 'ready',
+      contentError,
+      countsPending = false,
+      countsFailed = false,
+      isExportDisabled = false,
+      exportDisabledTooltipContent = 'Still loading',
+      onRetryContent,
+      contentRetryLabel = 'Refresh',
+      isCatalogEmpty = false,
+      onRetryEmptyCatalog,
+    } = props;
     mockObserveUpcomingTableData(selectedViewFilter, data);
     return (
       <div data-testid="upcoming-table">
         <div data-testid="upcoming-table-filters-placeholder" />
         {afterFiltersContent}
         <div data-testid="table-data-count">{data.length}</div>
-        <div data-testid="table-types">{JSON.stringify(data.map((d: any) => d.type))}</div>
-        <div data-testid="table-names">{JSON.stringify(data.map((d: any) => d.name))}</div>
+        <div data-testid="table-types">{JSON.stringify(data.map((d) => d.type))}</div>
+        <div data-testid="table-names">{JSON.stringify(data.map((d) => d.name))}</div>
         <div data-testid="table-affected-counts">
-          {JSON.stringify(data.map((d: any) => d.details?.potentiallyAffectedSystemsCount ?? null))}
+          {JSON.stringify(data.map((d) => d.details?.potentiallyAffectedSystemsCount ?? null))}
         </div>
         <div data-testid="table-deployed-dates">
-          {JSON.stringify(data.map((d: any) => d.details?.deployedDate ?? null))}
+          {JSON.stringify(data.map((d) => d.details?.deployedDate ?? null))}
         </div>
         <div data-testid="initial-type-filters">{JSON.stringify([...initialTypeFilters])}</div>
         <div data-testid="initial-name-filter">{initialNameFilter}</div>
@@ -76,6 +81,12 @@ jest.mock('../UpcomingTable/UpcomingTable', () => {
         <div data-testid="counts-failed">{Boolean(countsFailed).toString()}</div>
         <div data-testid="export-disabled">{Boolean(isExportDisabled).toString()}</div>
         <div data-testid="export-disabled-tooltip">{exportDisabledTooltipContent}</div>
+        <div data-testid="catalog-empty">{Boolean(isCatalogEmpty).toString()}</div>
+        {isCatalogEmpty && (
+          <button onClick={onRetryEmptyCatalog} data-testid="retry-empty-catalog">
+            Try again
+          </button>
+        )}
         {contentStatus === 'error' && (
           <button onClick={onRetryContent} data-testid="retry-content">
             {contentRetryLabel}
@@ -495,11 +506,19 @@ describe('UpcomingTab', () => {
       expect(screen.getByTestId('switch-to-relevant')).toBeEnabled();
       expect(screen.getByTestId('relevant-filters-disabled')).toHaveTextContent('true');
 
+      const summaryFilterButtons = ['Deprecations', 'filter-by-type-2', 'filter-by-type-3'].map((label) =>
+        screen.getAllByRole('button').find((button) => button.getAttribute('aria-labelledby') === label)
+      );
+      summaryFilterButtons.forEach((button) => expect(button).toBeDisabled());
+      fireEvent.click(summaryFilterButtons[0]!);
+      expect(screen.getByTestId('initial-type-filters')).toHaveTextContent('[]');
+
       fireEvent.click(screen.getByTestId('switch-to-all'));
       await waitFor(() => {
         expect(screen.getByTestId('table-content-status')).toHaveTextContent('ready');
         expect(screen.getByTestId('table-data-count')).toHaveTextContent('3');
       });
+      summaryFilterButtons.forEach((button) => expect(button).toBeEnabled());
       expect(screen.queryByTestId('upcoming-correlation-progress')).not.toBeInTheDocument();
       expect(screen.getByTestId('relevant-filters-disabled')).toHaveTextContent('false');
       expect(screen.getByTestId('counts-pending')).toHaveTextContent('true');
@@ -510,10 +529,12 @@ describe('UpcomingTab', () => {
       expect(screen.getByTestId('table-content-status')).toHaveTextContent('loading');
       expect(screen.getByTestId('upcoming-correlation-progress')).toBeInTheDocument();
       expect(screen.getByTestId('relevant-filters-disabled')).toHaveTextContent('true');
+      summaryFilterButtons.forEach((button) => expect(button).toBeDisabled());
 
       fireEvent.click(screen.getByTestId('switch-to-all'));
       expect(screen.getByTestId('selected-view-filter')).toHaveTextContent('all');
       expect(screen.getByTestId('relevant-filters-disabled')).toHaveTextContent('false');
+      summaryFilterButtons.forEach((button) => expect(button).toBeEnabled());
 
       await act(async () => resolveCorrelation(upcomingResponse(mockAllData)));
       await waitFor(() => expect(screen.getByTestId('counts-pending')).toHaveTextContent('false'));
@@ -545,9 +566,18 @@ describe('UpcomingTab', () => {
       await waitFor(() => expect(screen.getByTestId('table-content-status')).toHaveTextContent('error'));
       expect(screen.getByTestId('table-content-error')).toHaveTextContent('Correlation unavailable');
       expect(screen.getByTestId('retry-content')).toHaveTextContent('Refresh');
+      expect(screen.getByTestId('relevant-filters-disabled')).toHaveTextContent('true');
+      expect(screen.getByTestId('switch-to-all')).toBeEnabled();
+
+      const summaryFilterButtons = ['Deprecations', 'filter-by-type-2', 'filter-by-type-3'].map((label) =>
+        screen.getAllByRole('button').find((button) => button.getAttribute('aria-labelledby') === label)
+      );
+      summaryFilterButtons.forEach((button) => expect(button).toBeDisabled());
 
       fireEvent.click(screen.getByTestId('switch-to-all'));
       expect(screen.getByTestId('table-content-status')).toHaveTextContent('ready');
+      expect(screen.getByTestId('relevant-filters-disabled')).toHaveTextContent('false');
+      summaryFilterButtons.forEach((button) => expect(button).toBeEnabled());
       expect(screen.getByTestId('table-data-count')).toHaveTextContent('3');
       expect(screen.getByTestId('counts-failed')).toHaveTextContent('true');
       expect(screen.getByTestId('export-disabled')).toHaveTextContent('false');
@@ -1074,7 +1104,7 @@ describe('UpcomingTab', () => {
       });
     });
 
-    test('preserves a card filter selected before initial URL filters finish applying', async () => {
+    test('keeps summary card filters disabled until Relevant data finishes loading', async () => {
       let resolveCatalog: (value: Awaited<ReturnType<typeof getUpcomingChanges>>) => void = () => undefined;
       let resolveCorrelation: (value: Awaited<ReturnType<typeof getAllUpcomingChanges>>) => void = () => undefined;
       mockGetUpcomingChanges.mockReturnValue(
@@ -1091,7 +1121,9 @@ describe('UpcomingTab', () => {
         .getAllByRole('button')
         .find((button) => button.getAttribute('aria-labelledby') === 'filter-by-type-2');
       expect(changesButton).toBeInTheDocument();
+      expect(changesButton).toBeDisabled();
       fireEvent.click(changesButton!);
+      expect(screen.getByTestId('initial-type-filters')).toHaveTextContent('[]');
 
       await act(async () => {
         resolveCatalog({ data: mockCatalogData });
@@ -1099,8 +1131,12 @@ describe('UpcomingTab', () => {
       });
 
       await waitFor(() => {
-        expect(JSON.parse(screen.getByTestId('initial-type-filters').textContent!)).toEqual(['Change']);
+        expect(JSON.parse(screen.getByTestId('initial-type-filters').textContent!)).toEqual(['Deprecation']);
       });
+
+      expect(changesButton).toBeEnabled();
+      fireEvent.click(changesButton!);
+      expect(JSON.parse(screen.getByTestId('initial-type-filters').textContent!)).toEqual(['Change']);
       const latestUrl = mockSetSearchParams.mock.calls[mockSetSearchParams.mock.calls.length - 1][0];
       expect(latestUrl).toContain('type=Change');
     });
@@ -1531,14 +1567,37 @@ describe('UpcomingTab', () => {
     test('displays no data available state when all data sources are empty', async () => {
       mockGetAllUpcomingChanges.mockResolvedValue(upcomingResponse([]));
       mockGetUpcomingChanges.mockResolvedValue({ data: [] } as Awaited<ReturnType<typeof getUpcomingChanges>>);
+      setupSearchParamsMock({ viewFilter: 'all' });
+
+      await act(async () => {
+        renderComponent('viewFilter=all');
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('table-content-status')).toHaveTextContent('ready');
+        expect(screen.getByTestId('table-data-count')).toHaveTextContent('0');
+        expect(screen.getByTestId('catalog-empty')).toHaveTextContent('true');
+      });
+
+      fireEvent.click(screen.getByTestId('retry-empty-catalog'));
+      await waitFor(() => expect(mockGetUpcomingChanges).toHaveBeenCalledTimes(2));
+    });
+
+    test('keeps the All view available when workspace filtering locks Relevant', async () => {
+      mockGetAllUpcomingChanges.mockRejectedValue(new Error('Error: Workspace filtering is not yet implemented'));
 
       await act(async () => {
         renderComponent();
       });
 
       await waitFor(() => {
-        expect(screen.getByTestId('table-content-status')).toHaveTextContent('ready');
-        expect(screen.getByTestId('table-data-count')).toHaveTextContent('0');
+        expect(screen.getByText('Planning is not yet enabled for your organization')).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByTestId('view-all-from-locked'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('selected-view-filter')).toHaveTextContent('all');
+        expect(screen.getByTestId('table-data-count')).toHaveTextContent('3');
       });
     });
   });
@@ -1639,51 +1698,60 @@ describe('UpcomingTab', () => {
       expect(deployedDates).toEqual([todayStr]);
     });
 
-    test('keeps the fallback date stable when the catalog is reformatted after midnight', async () => {
+    test('keeps the fallback date stable when the catalog is retried after midnight', async () => {
       jest.useFakeTimers();
       jest.setSystemTime(new Date('2024-12-01T23:59:00.000Z'));
 
       try {
-        setupSearchParamsMock({ viewFilter: 'all' });
-        mockGetAccessibleHostUuids.mockReturnValue(
-          new Promise<Awaited<ReturnType<typeof getAccessibleHostUuids>>>(() => undefined)
-        );
-
         const nullDateItem = {
-          ...mockCatalogData[0],
+          ...mockAllData[0],
           name: 'Null Date Item',
-          details: { ...mockCatalogData[0].details!, deployedDate: null },
+          details: { ...detailsWithCount(1), deployedDate: null },
         };
-        const realDateItem = {
-          ...mockCatalogData[1],
-          details: { ...mockCatalogData[1].details!, deployedDate: '2024-02-01' },
-        };
-        mockGetUpcomingChanges.mockResolvedValue({ data: [nullDateItem, realDateItem] } as Awaited<
-          ReturnType<typeof getUpcomingChanges>
-        >);
+        setupSearchParamsMock({ viewFilter: 'relevant' });
+        mockGetAllUpcomingChanges.mockResolvedValue(upcomingResponse([nullDateItem]));
+        mockGetUpcomingChanges
+          .mockRejectedValueOnce(new Error('Catalog unavailable'))
+          .mockResolvedValueOnce({ data: [withoutAffectedSystems(nullDateItem)] } as Awaited<
+            ReturnType<typeof getUpcomingChanges>
+          >);
 
         await act(async () => {
-          renderComponent('viewFilter=all');
+          renderComponent('viewFilter=relevant');
           await Promise.resolve();
           await Promise.resolve();
           await Promise.resolve();
         });
 
-        expect(JSON.parse(screen.getByTestId('table-deployed-dates').textContent!)).toEqual([
-          '2024-12-01',
-          '2024-02-01',
-        ]);
+        await waitFor(() => {
+          expect(screen.getByTestId('table-content-status')).toHaveTextContent('ready');
+          expect(screen.getByTestId('selected-view-filter')).toHaveTextContent('relevant');
+        });
+        expect(JSON.parse(screen.getByTestId('table-deployed-dates').textContent!)).toEqual(['2024-12-01']);
+        const initialRelevantRows = mockObserveUpcomingTableData.mock.calls
+          .filter(([view]) => view === 'relevant')
+          .slice(-1)[0][1] as UpcomingChanges[];
+        const initialRelevantKey = itemKey(initialRelevantRows[0]);
+
+        fireEvent.click(screen.getByTestId('switch-to-all'));
+        await waitFor(() => expect(screen.getByTestId('table-content-status')).toHaveTextContent('error'));
 
         jest.setSystemTime(new Date('2024-12-02T00:01:00.000Z'));
         await act(async () => {
-          fireEvent.click(screen.getByTestId('switch-to-all'));
+          fireEvent.click(screen.getByTestId('retry-content'));
+          await Promise.resolve();
           await Promise.resolve();
         });
+        await waitFor(() => expect(screen.getByTestId('table-content-status')).toHaveTextContent('ready'));
 
-        expect(JSON.parse(screen.getByTestId('table-deployed-dates').textContent!)).toEqual([
-          '2024-12-01',
-          '2024-02-01',
-        ]);
+        fireEvent.click(screen.getByTestId('switch-to-relevant'));
+        await waitFor(() => expect(screen.getByTestId('selected-view-filter')).toHaveTextContent('relevant'));
+
+        expect(JSON.parse(screen.getByTestId('table-deployed-dates').textContent!)).toEqual(['2024-12-01']);
+        const rebuiltRelevantRows = mockObserveUpcomingTableData.mock.calls
+          .filter(([view]) => view === 'relevant')
+          .slice(-1)[0][1] as UpcomingChanges[];
+        expect(itemKey(rebuiltRelevantRows[0])).toBe(initialRelevantKey);
       } finally {
         jest.useRealTimers();
       }

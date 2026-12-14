@@ -15,6 +15,7 @@ import {
 import { SortByDirection, Table, Tbody, Td, Th, ThProps, Thead, Tr } from '@patternfly/react-table';
 import { TableRow } from '../../Components/UpcomingRow/UpcomingRow';
 import SearchIcon from '@patternfly/react-icons/dist/esm/icons/search-icon';
+import CubesIcon from '@patternfly/react-icons/dist/esm/icons/cubes-icon';
 import AngleDownIcon from '@patternfly/react-icons/dist/esm/icons/angle-down-icon';
 import ExclamationCircleIcon from '@patternfly/react-icons/dist/esm/icons/exclamation-circle-icon';
 import './upcoming-table.scss';
@@ -65,6 +66,8 @@ interface UpcomingTableProps {
   countsFailed?: boolean;
   isExportDisabled?: boolean;
   exportDisabledTooltipContent?: string;
+  isCatalogEmpty?: boolean;
+  onRetryEmptyCatalog?: () => void;
 }
 
 export const UpcomingTable: React.FunctionComponent<UpcomingTableProps> = ({
@@ -91,6 +94,8 @@ export const UpcomingTable: React.FunctionComponent<UpcomingTableProps> = ({
   countsFailed = false,
   isExportDisabled = false,
   exportDisabledTooltipContent = 'Still loading',
+  isCatalogEmpty = false,
+  onRetryEmptyCatalog,
 }) => {
   const [searchValue, setSearchValue] = useState(initialNameFilter ?? '');
   const [typeSelections, setTypeSelections] = useState<Set<string>>(initialTypeFilters);
@@ -314,7 +319,22 @@ export const UpcomingTable: React.FunctionComponent<UpcomingTableProps> = ({
     setPage(1);
   };
 
-  const emptyState = (
+  const emptyState = isCatalogEmpty ? (
+    <EmptyState headingLevel="h2" icon={CubesIcon} titleText="No roadmap data available" variant="sm">
+      <EmptyStateBody>
+        We could not find any Roadmap data. Please add systems to inventory to view Roadmap information.
+      </EmptyStateBody>
+      {onRetryEmptyCatalog && (
+        <EmptyStateFooter>
+          <EmptyStateActions>
+            <Button variant="primary" onClick={onRetryEmptyCatalog}>
+              Try again
+            </Button>
+          </EmptyStateActions>
+        </EmptyStateFooter>
+      )}
+    </EmptyState>
+  ) : (
     <EmptyState headingLevel="h4" icon={SearchIcon} titleText="No results found">
       <EmptyStateBody>No results match the filter criteria. Clear all filters and try again.</EmptyStateBody>
       <EmptyStateFooter>

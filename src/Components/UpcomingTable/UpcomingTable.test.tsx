@@ -198,6 +198,21 @@ describe('UpcomingTable', () => {
       expect(screen.getByText('Clear all filters')).toBeInTheDocument();
     });
 
+    test('offers a retry when the loaded catalog is empty', () => {
+      const retryCatalog = jest.fn();
+      render(<UpcomingTable {...defaultProps} data={[]} isCatalogEmpty onRetryEmptyCatalog={retryCatalog} />);
+
+      expect(screen.getByText('No roadmap data available')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'We could not find any Roadmap data. Please add systems to inventory to view Roadmap information.'
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Clear all filters')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(retryCatalog).toHaveBeenCalledTimes(1);
+    });
+
     test('initializes with provided filters', () => {
       const props = {
         ...defaultProps,
