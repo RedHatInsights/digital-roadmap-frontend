@@ -12,7 +12,7 @@ export const MAX_CONCURRENT_REQUESTS = 1;
 export const MAX_FAILED_REQUESTS = 3;
 
 export type AppstreamLoadProgress = {
-  completed: number;
+  requested: number;
   total: number;
 };
 
@@ -115,7 +115,7 @@ export const loadRelevantLifecycleAppstreams = async (
   const waiting = new Set<string>();
   const installed = new Map<string, RelevantAppStreamRow>();
   const related = new Map<string, RelevantAppStreamRow>();
-  let completed = 0;
+  let requested = 0;
   let failure: unknown;
 
   const mergeRows = (rows: RelevantAppStreamRow[]) => {
@@ -205,18 +205,13 @@ export const loadRelevantLifecycleAppstreams = async (
       }
 
       batch.forEach((id) => waiting.add(id));
-      let succeeded = false;
+      requested += batch.length;
+      onProgress?.({ requested, total });
 
       try {
         await postBatch(batch);
-        succeeded = !failure;
       } finally {
         batch.forEach((id) => waiting.delete(id));
-      }
-
-      if (succeeded) {
-        completed += batch.length;
-        onProgress?.({ completed, total });
       }
     }
   };
