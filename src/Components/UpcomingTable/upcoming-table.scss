@@ -3,6 +3,21 @@
   display: flex;
 }
 
+// Console-provided PatternFly styles may omit the toolbar's xl visibility rules.
+@media (min-width: 75rem) {
+  #attribute-search-filter-toolbar .pf-m-toggle-group.pf-m-show-on-xl {
+    .pf-v6-c-toolbar__group,
+    .pf-v6-c-toolbar__item {
+      display: flex;
+      flex: 0 1 auto;
+    }
+
+    .pf-v6-c-toolbar__toggle {
+      display: none;
+    }
+  }
+}
+
 .drf-upcoming__filter-formgroup {
   display: flex;
   gap: 16px;
